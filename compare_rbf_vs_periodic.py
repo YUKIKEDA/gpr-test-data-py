@@ -7,8 +7,10 @@ RBF+White と 周期入りカーネルの比較プロット
 読み方 (資料向けの固定レイアウト):
   左パネル : 周期カーネルなし  C×RBF + White
   右パネル : 周期カーネルあり (--mode で切替)
-    sum     : C×RBF + C×Periodic + White   (大域周期 + 独立トレンド)
-    product : C×RBF×Periodic + White       (準周期 / 局所周期)
+    sum     : C×RBF + C×Periodic + White              (大域周期 + 独立トレンド)
+    product : C×RBF×Periodic + White                  (準周期 / 局所周期)
+    mixed   : C×RBF + C×Periodic + C×(RBF×Periodic)
+              + White                                 (大域 + 局所の並置)
   各パネル共通の凡例:
     - 黒実線     : 正解 (真値)
     - 赤点       : 学習データ
@@ -211,6 +213,33 @@ def build_kernel_rbf_periodic_product_white(period_hint: float | None):
     )
 
 
+def build_kernel_rbf_periodic_mixed_white(period_hint: float | None):
+    """混合: 平滑 + 大域周期 + 局所/準周期を並置。"""
+    periodicity, period_bounds = _periodicity_and_bounds(period_hint)
+    rbf = RBF(length_scale=1.0, length_scale_bounds=(1e-2, 1e2))
+    periodic = ExpSineSquared(
+        length_scale=1.0,
+        periodicity=periodicity,
+        length_scale_bounds=(1e-2, 1e2),
+        periodicity_bounds=period_bounds,
+    )
+    # 積項の Periodic は別インスタンスにする (ハイパーパラメータを独立に学習)
+    quasi_periodic = ExpSineSquared(
+        length_scale=1.0,
+        periodicity=periodicity,
+        length_scale_bounds=(1e-2, 1e2),
+        periodicity_bounds=period_bounds,
+    )
+    return (
+        C(1.0, constant_value_bounds=(1e-3, 1e3)) * rbf
+        + C(1.0, constant_value_bounds=(1e-3, 1e3)) * periodic
+        + C(1.0, constant_value_bounds=(1e-3, 1e3))
+        * RBF(length_scale=1.0, length_scale_bounds=(1e-2, 1e2))
+        * quasi_periodic
+        + WhiteKernel(noise_level=1e-5, noise_level_bounds=(1e-10, 1e-1))
+    )
+
+
 # 後方互換 alias
 build_kernel_rbf_periodic_white = build_kernel_rbf_periodic_sum_white
 
@@ -226,6 +255,12 @@ PERIODIC_MODES = {
         "kernel_short": "C×RBF×Periodic + White",
         "summary_label": "積 (RBF×Periodic+White)",
         "default_output_dir": Path("comparison_plots_product"),
+    },
+    "mixed": {
+        "builder": build_kernel_rbf_periodic_mixed_white,
+        "kernel_short": "C×RBF+C×Per+C×(RBF×Per)+White",
+        "summary_label": "混合 (大域+局所)",
+        "default_output_dir": Path("comparison_plots_mixed"),
     },
 }
 
