@@ -1,0 +1,56 @@
+{
+  "kernel_spec": "ConstantKernel * RBF(ARD) + ConstantKernel * ExpSineSquared + WhiteKernel",
+  "rbf_constant_value": 37.66919405853624,
+  "rbf_length_scale": [
+    0.9874546911614734
+  ],
+  "periodic_constant_value": 2.6431500849388394,
+  "periodic_length_scale": 5.335425914179393,
+  "periodicity": 0.20113263118837638,
+  "noise_level": 0.029101659090983202,
+  "log_marginal_likelihood": -10.513227029474926,
+  "kernel_repr": "6.14**2 * RBF(length_scale=0.987) + 1.63**2 * ExpSineSquared(length_scale=5.34, periodicity=0.201) + WhiteKernel(noise_level=0.0291)",
+  "rmse": 0.14572764473885613,
+  "n_train": 30,
+  "n_test": 400,
+  "n_dims": 1,
+  "optimizer": {
+    "type": "custom_random_search_plus_coordinate_descent",
+    "n_random": 200,
+    "n_refine_iters": 60,
+    "init_step": 0.5,
+    "step_shrink": 0.5,
+    "min_step": 0.001,
+    "seed": 42
+  },
+  "bounds": {
+    "constant_value_bounds": [
+      0.001,
+      1000.0
+    ],
+    "length_scale_bounds": [
+      0.01,
+      100.0
+    ],
+    "noise_level_bounds": [
+      1e-10,
+      0.1
+    ],
+    "periodicity_bounds": [
+      0.1,
+      0.4
+    ]
+  },
+  "alpha": 0.0,
+  "normalize_y": false,
+  "benchmark": "gramacy_lee",
+  "domain": [
+    0.5,
+    2.5
+  ],
+  "period_hint": 0.2,
+  "gap_lo": 1.3800000000000001,
+  "gap_hi": 1.82,
+  "train_seed": 0,
+  "n_train_requested": 30
+}

@@ -1,0 +1,12 @@
+{
+  "benchmark": "gramacy_lee",
+  "domain": [
+    0.5,
+    2.5
+  ],
+  "period_hint": 0.2,
+  "gap_lo": 1.3800000000000001,
+  "gap_hi": 1.82,
+  "train_seed": 0,
+  "n_train_requested": 30
+}
