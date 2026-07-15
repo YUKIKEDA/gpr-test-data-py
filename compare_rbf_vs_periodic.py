@@ -1,12 +1,14 @@
 """
-RBF+White と RBF+White+Periodic の比較プロット
-==============================================
+RBF+White と 周期入りカーネルの比較プロット
+==========================================
 
 1枚の図 = 1ベンチマーク関数。左右2パネルでカーネルを対比する。
 
 読み方 (資料向けの固定レイアウト):
   左パネル : 周期カーネルなし  C×RBF + White
-  右パネル : 周期カーネルあり  C×RBF + C×Periodic + White
+  右パネル : 周期カーネルあり (--mode で切替)
+    sum     : C×RBF + C×Periodic + White   (大域周期 + 独立トレンド)
+    product : C×RBF×Periodic + White       (準周期 / 局所周期)
   各パネル共通の凡例:
     - 黒実線     : 正解 (真値)
     - 赤点       : 学習データ
@@ -170,9 +172,15 @@ def build_kernel_rbf_white():
     )
 
 
-def build_kernel_rbf_periodic_white(period_hint: float | None):
+def _periodicity_and_bounds(period_hint: float | None) -> tuple[float, tuple[float, float]]:
     periodicity = 1.0 if period_hint is None else float(period_hint)
     period_bounds = (max(periodicity * 0.5, 1e-2), periodicity * 2.0)
+    return periodicity, period_bounds
+
+
+def build_kernel_rbf_periodic_sum_white(period_hint: float | None):
+    """和: 平滑成分と大域周期成分を独立に足す。"""
+    periodicity, period_bounds = _periodicity_and_bounds(period_hint)
     return (
         C(1.0, constant_value_bounds=(1e-3, 1e3))
         * RBF(length_scale=1.0, length_scale_bounds=(1e-2, 1e2))
@@ -185,6 +193,41 @@ def build_kernel_rbf_periodic_white(period_hint: float | None):
         )
         + WhiteKernel(noise_level=1e-5, noise_level_bounds=(1e-10, 1e-1))
     )
+
+
+def build_kernel_rbf_periodic_product_white(period_hint: float | None):
+    """積: 準周期 (局所では周期、遠くでは減衰)。"""
+    periodicity, period_bounds = _periodicity_and_bounds(period_hint)
+    return (
+        C(1.0, constant_value_bounds=(1e-3, 1e3))
+        * RBF(length_scale=1.0, length_scale_bounds=(1e-2, 1e2))
+        * ExpSineSquared(
+            length_scale=1.0,
+            periodicity=periodicity,
+            length_scale_bounds=(1e-2, 1e2),
+            periodicity_bounds=period_bounds,
+        )
+        + WhiteKernel(noise_level=1e-5, noise_level_bounds=(1e-10, 1e-1))
+    )
+
+
+# 後方互換 alias
+build_kernel_rbf_periodic_white = build_kernel_rbf_periodic_sum_white
+
+PERIODIC_MODES = {
+    "sum": {
+        "builder": build_kernel_rbf_periodic_sum_white,
+        "kernel_short": "C×RBF + C×Periodic + White",
+        "summary_label": "和 (RBF+Periodic+White)",
+        "default_output_dir": Path("comparison_plots"),
+    },
+    "product": {
+        "builder": build_kernel_rbf_periodic_product_white,
+        "kernel_short": "C×RBF×Periodic + White",
+        "summary_label": "積 (RBF×Periodic+White)",
+        "default_output_dir": Path("comparison_plots_product"),
+    },
+}
 
 
 def fit_gpr(
@@ -385,6 +428,8 @@ def plot_rmse_summary(
     rows: list[dict],
     output_path: Path,
     show: bool,
+    *,
+    periodic_label: str,
 ) -> None:
     """全ベンチマークの RMSE を並べ、どの関数で差が大きいかを一目で見る。"""
     if not rows:
@@ -413,7 +458,7 @@ def plot_rmse_summary(
         rmse_yes_plot,
         height,
         color=COLOR_WITH_PERIODIC,
-        label="周期あり (RBF+Periodic+White)",
+        label=f"周期あり ({periodic_label})",
     )
     ax.set_yticks(y)
     ax.set_yticklabels(names)
@@ -456,10 +501,12 @@ def run_one(
     seed: int,
     output_dir: Path,
     show: bool,
+    mode: str,
 ) -> dict:
+    mode_cfg = PERIODIC_MODES[mode]
     design = make_train_test(bench, n_train=n_train, n_test=n_test, seed=seed)
 
-    print(f"\n=== {bench.key} ===")
+    print(f"\n=== {bench.key}  (mode={mode}) ===")
     print(
         f"  学習点 N={len(design.y_train)}  "
         f"gap=[{design.gap_lo:.3g}, {design.gap_hi:.3g}]"
@@ -477,13 +524,13 @@ def run_one(
     print(f"  なし : RMSE={no_periodic.rmse:.6g}  LML={no_periodic.lml:.6g}")
 
     with_periodic = fit_gpr(
-        build_kernel_rbf_periodic_white(bench.period_hint),
+        mode_cfg["builder"](bench.period_hint),
         design.x_train,
         design.y_train,
         design.x_test,
         design.y_true,
         label="",
-        kernel_short="C×RBF + C×Periodic + White",
+        kernel_short=mode_cfg["kernel_short"],
         color=COLOR_WITH_PERIODIC,
     )
     print(f"  あり : RMSE={with_periodic.rmse:.6g}  LML={with_periodic.lml:.6g}")
@@ -501,6 +548,7 @@ def run_one(
         "key": bench.key,
         "name": bench.name,
         "category": bench.category,
+        "mode": mode,
         "n_train": int(len(design.y_train)),
         "gap_lo": design.gap_lo,
         "gap_hi": design.gap_hi,
@@ -520,13 +568,20 @@ def main() -> None:
     configure_matplotlib_font()
 
     parser = argparse.ArgumentParser(
-        description="RBF+White vs RBF+Periodic+White の比較プロットを生成する",
+        description="RBF+White vs 周期入りカーネル (和/積) の比較プロットを生成する",
+    )
+    parser.add_argument(
+        "--mode",
+        choices=sorted(PERIODIC_MODES.keys()),
+        default="sum",
+        help="右パネルの周期カーネル合成: sum=和 / product=積 (default: sum)",
     )
     parser.add_argument(
         "--output-dir",
         type=Path,
-        default=Path("comparison_plots"),
-        help="比較図・サマリの出力ディレクトリ (default: comparison_plots)",
+        default=None,
+        help="比較図・サマリの出力ディレクトリ "
+        "(default: sum→comparison_plots / product→comparison_plots_product)",
     )
     parser.add_argument(
         "--summary-csv",
@@ -563,6 +618,10 @@ def main() -> None:
             print(f"{b.key:20s}  [{b.category}]  {b.name}")
         return
 
+    mode_cfg = PERIODIC_MODES[args.mode]
+    if args.output_dir is None:
+        args.output_dir = mode_cfg["default_output_dir"]
+
     try:
         benches = get_benchmarks(args.only)
     except KeyError as exc:
@@ -573,6 +632,8 @@ def main() -> None:
         args.summary_csv = args.output_dir / "comparison_summary.csv"
     if args.summary_png is None:
         args.summary_png = args.output_dir / "comparison_rmse_summary.png"
+
+    print(f"mode={args.mode}  right={mode_cfg['kernel_short']}  out={args.output_dir}")
 
     rows: list[dict] = []
     for bench in benches:
@@ -590,6 +651,7 @@ def main() -> None:
                 seed=args.seed,
                 output_dir=args.output_dir,
                 show=args.show,
+                mode=args.mode,
             )
         )
 
@@ -597,6 +659,7 @@ def main() -> None:
         "key",
         "name",
         "category",
+        "mode",
         "n_train",
         "gap_lo",
         "gap_hi",
@@ -613,7 +676,10 @@ def main() -> None:
     print(f"\n保存しました: {args.summary_csv}")
 
     ranked = sorted(rows, key=lambda r: r["rmse_ratio_no_over_yes"], reverse=True)
-    print("\n=== RMSE比 (なし/あり) が大きい順 = 周期追加の恩恵が大きい候補 ===")
+    print(
+        f"\n=== RMSE比 (なし/あり) が大きい順 = "
+        f"{args.mode} 周期追加の恩恵が大きい候補 ==="
+    )
     for r in ranked:
         print(
             f"  {r['key']:20s}  "
@@ -621,7 +687,12 @@ def main() -> None:
             f"比={r['rmse_ratio_no_over_yes']:.3g}"
         )
 
-    plot_rmse_summary(rows, args.summary_png, show=args.show)
+    plot_rmse_summary(
+        rows,
+        args.summary_png,
+        show=args.show,
+        periodic_label=mode_cfg["summary_label"],
+    )
 
 
 if __name__ == "__main__":
