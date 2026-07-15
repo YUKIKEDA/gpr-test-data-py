@@ -1,0 +1,36 @@
+{
+  "kernel_spec": "ConstantKernel * RBF(ARD) + WhiteKernel",
+  "constant_value": 79.43081859306909,
+  "length_scale": [
+    0.16415788463899872
+  ],
+  "noise_level": 9.999999999999996e-11,
+  "log_marginal_likelihood": -24.252276216312694,
+  "n_train": 8,
+  "n_dims": 1,
+  "optimizer": {
+    "type": "custom_random_search_plus_coordinate_descent",
+    "seed": 42,
+    "n_random": 200,
+    "n_refine_iters": 60,
+    "init_step": 0.5,
+    "step_shrink": 0.5,
+    "min_step": 0.001
+  },
+  "bounds": {
+    "constant_value_bounds": [
+      0.01,
+      1000.0
+    ],
+    "length_scale_bounds": [
+      0.01,
+      100.0
+    ],
+    "noise_level_bounds": [
+      1e-10,
+      0.1
+    ]
+  },
+  "alpha": 0.0,
+  "normalize_y": false
+}
